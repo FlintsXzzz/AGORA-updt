@@ -14,7 +14,7 @@ langchain==1.3.14
 langchain-core==1.5.2
 langchain-community==0.4.2
 langchain-google-genai==4.3.2
-langgraph==1.2.10
+langgraph==1.2.14
 
 # AI Models (New SDK)
 google-genai==2.14.0
