@@ -182,6 +182,15 @@ def _convert_new_schema_to_legacy(payload: dict) -> dict:
     }
 
 
+# Digits with internal thousand/decimal separators of any group length
+# (e.g. "15000", "15.000", "1.234.567", "1.234,56"). The old subpattern
+# `\d+(?:[.,]\d{1,2})?` could not match thousand-grouped prices at all,
+# and this parser has no token fallback, so every grouped-price line
+# was silently dropped (e.g. "Kopi Susu 2x15.000" -> []). Grouping vs
+# decimal semantics are decided by normalize_numeric_token.
+_PRICE_TOKEN = r"\d+(?:[.,]\d+)*"
+
+
 def fallback_parse_items(payload: dict) -> list[dict]:
     items = payload.get("items") or payload.get("line_items")
     if isinstance(items, list) and items:
@@ -208,9 +217,10 @@ def fallback_parse_items(payload: dict) -> list[dict]:
         if not any(char.isdigit() for char in cleaned):
             continue
         patterns = [
-            r"^(?P<name>.+?)\s+(?P<qty>\d+)\s*(?:x|X|@|\*)\s*(?P<price>\d+(?:[.,]\d{1,2})?)$",
-            r"^(?P<name>.+?)\s+(?P<qty>\d+)\s+(?P<price>\d+(?:[.,]\d{1,2})?)$",
-            r"^(?P<name>.+?)\s+(?P<price>\d+(?:[.,]\d{1,2})?)$",
+            rf"^(?P<name>.+?)\s+(?P<qty>\d+)\s*(?:x|X|@|\*)\s*(?P<price>{_PRICE_TOKEN})$",
+            rf"^(?P<name>.+?)\s+(?P<qty>\d+)\s+(?P<price>{_PRICE_TOKEN})$",
+            rf"^(?P<name>.+?)\s+(?P<price>{_PRICE_TOKEN})\s*(?:x|X|@|\*)\s*(?P<qty>\d+)$",
+            rf"^(?P<name>.+?)\s+(?P<price>{_PRICE_TOKEN})$",
         ]
         match = None
         for pattern in patterns:
