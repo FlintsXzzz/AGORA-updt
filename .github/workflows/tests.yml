@@ -1,12 +1,12 @@
 name: Normalizer tests
 
-# Scoped to tests/test_normalizers.py + tests/test_ocr_pipeline.py on
-# purpose: those cover the pure money-parsing/validation functions in
-# Engine.py (normalize_numeric_token, fallback_parse_items,
-# validate_ocr_output) and need only light dependencies. The rest of
-# the suite imports the LangGraph agent (langchain-google-genai,
-# google-genai) which requires API credentials at import time, so it
-# cannot run in CI as-is yet.
+# Scoped to tests/test_normalizers.py + tests/test_ocr_pipeline.py +
+# tests/test_api.py on purpose: those cover the pure money-parsing /
+# validation functions and light HTTP endpoints in Engine.py and need
+# only light dependencies. The remaining suites (agent graph, tools)
+# import the LangGraph agent (langchain-google-genai, google-genai)
+# which requires API credentials at import time, so they cannot run
+# in CI as-is yet.
 
 on:
   push:
@@ -29,5 +29,5 @@ jobs:
           pip install "fastapi>=0.111,<1.0" "sqlalchemy>=2.0,<3.0" \
             "httpx>=0.27,<1.0" "python-dotenv>=1.0,<2.0" \
             "pydantic>=2.0,<3.0" "python-multipart>=0.0.9,<1.0" pytest
-      - name: Run normalizer and OCR pipeline tests
-        run: python -m pytest tests/test_normalizers.py tests/test_ocr_pipeline.py -q
+      - name: Run normalizer, OCR pipeline, and API tests
+        run: python -m pytest tests/test_normalizers.py tests/test_ocr_pipeline.py tests/test_api.py -q

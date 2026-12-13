@@ -204,3 +204,15 @@ class TestUserManagement:
 
         users = client.get(f"/tenants/{tenant}/users").json()["users"]
         assert any(u["phone_number"] == "628222222222" for u in users)
+
+
+class TestDashboardInvalidDates:
+    def test_summary_invalid_date_from_returns_400(self, client):
+        resp = client.get("/dashboard/summary", params={"date_from": "bukan-tanggal"})
+        assert resp.status_code == 400
+        assert "date_from" in resp.json()["detail"]
+
+    def test_transactions_invalid_date_to_returns_400(self, client):
+        resp = client.get("/dashboard/transactions", params={"date_to": "2026-13-40"})
+        assert resp.status_code == 400
+        assert "date_to" in resp.json()["detail"]

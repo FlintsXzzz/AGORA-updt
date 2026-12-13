@@ -686,6 +686,23 @@ def save_transaction(payload: SaveTransactionRequest, db: Session = Depends(get_
 # Routes — Dashboard
 # ─────────────────────────────────────────────────────────────────────────────
 
+def _parse_date_bound(value: str, param: str, end_of_day: bool = False) -> datetime:
+    """Parse a YYYY-MM-DD dashboard filter bound or raise HTTP 400.
+
+    Previously both dashboard endpoints swallowed ValueError and
+    silently returned the UNFILTERED all-time results while echoing
+    the invalid period back as if it had applied.
+    """
+    raw = value + "T23:59:59" if end_of_day else value
+    try:
+        return datetime.fromisoformat(raw)
+    except ValueError:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Format tanggal tidak valid untuk {param}: {value} (YYYY-MM-DD)",
+        )
+
+
 @app.get("/dashboard/summary", tags=["Dashboard"])
 def get_dashboard_summary(
     tenant_id: str = Query("default-tenant", description="Tenant (business) ID"),
@@ -712,19 +729,14 @@ def get_dashboard_summary(
         query = query.filter(models.Transaction.user_id == user_id)
 
     if date_from:
-        try:
-            query = query.filter(
-                models.Transaction.created_at >= datetime.fromisoformat(date_from)
-            )
-        except ValueError:
-            pass
+        query = query.filter(
+            models.Transaction.created_at >= _parse_date_bound(date_from, "date_from")
+        )
     if date_to:
-        try:
-            query = query.filter(
-                models.Transaction.created_at <= datetime.fromisoformat(date_to + "T23:59:59")
-            )
-        except ValueError:
-            pass
+        query = query.filter(
+            models.Transaction.created_at
+            <= _parse_date_bound(date_to, "date_to", end_of_day=True)
+        )
 
     transactions = query.all()
 
@@ -787,19 +799,14 @@ def get_dashboard_transactions(
     if category:
         query = query.filter(models.Transaction.category == category)
     if date_from:
-        try:
-            query = query.filter(
-                models.Transaction.created_at >= datetime.fromisoformat(date_from)
-            )
-        except ValueError:
-            pass
+        query = query.filter(
+            models.Transaction.created_at >= _parse_date_bound(date_from, "date_from")
+        )
     if date_to:
-        try:
-            query = query.filter(
-                models.Transaction.created_at <= datetime.fromisoformat(date_to + "T23:59:59")
-            )
-        except ValueError:
-            pass
+        query = query.filter(
+            models.Transaction.created_at
+            <= _parse_date_bound(date_to, "date_to", end_of_day=True)
+        )
 
     total_count = query.count()
     transactions = (
