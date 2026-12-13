@@ -82,3 +82,48 @@ class TestValidateOcrOutput:
             }
         )
         assert result["total_amount"] == 99999.0
+
+
+class TestNewSchemaUnitPrice:
+    """New-schema conversion must yield UNIT prices, not line totals."""
+
+    def test_new_schema_uses_unit_price_not_line_total(self):
+        result = validate_ocr_output(
+            {
+                "document_metadata": {"vendor": {"name": "Toko"}},
+                "line_items": [
+                    {
+                        "description": "Kopi",
+                        "quantity": 2,
+                        "unit_price_effective": 10000,
+                        "line_total_net": 20000,
+                    }
+                ],
+                "financial_summary": {"grand_total": 20000},
+            }
+        )
+        item = result["items"][0]
+        assert item["quantity"] == 2
+        assert item["price"] == 10000.0
+        assert item["line_total_net"] == 20000
+        assert result["total_amount"] == 20000.0
+        assert sum(i["price"] * i["quantity"] for i in result["items"]) == result["total_amount"]
+
+    def test_new_schema_derives_unit_price_from_line_total(self):
+        result = validate_ocr_output(
+            {
+                "line_items": [
+                    {"description": "Gula", "quantity": 4, "line_total_net": 50000}
+                ],
+                "financial_summary": {},
+            }
+        )
+        assert result["items"][0]["price"] == 12500.0
+        assert result["total_amount"] == 50000.0
+
+    def test_legacy_line_total_only_derives_unit_price(self):
+        result = validate_ocr_output(
+            {"items": [{"item": "Kopi", "quantity": 2, "line_total_net": 20000}]}
+        )
+        assert result["items"][0]["price"] == 10000.0
+        assert result["total_amount"] == 20000.0
