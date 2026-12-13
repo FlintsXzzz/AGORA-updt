@@ -131,6 +131,25 @@ def normalize_ocr_payload(extracted_text: str) -> dict:
     return {"raw_text": extracted_text, "line_items": [], "items": [], "financial_summary": {"grand_total": 0}, "currency": "IDR"}
 
 
+def _unit_price(li: dict):
+    """Unit price for a converted line item.
+
+    Legacy items carry a per-unit ``price`` (tools.py: "Price per unit";
+    totals are price * quantity). The new schema's ``line_total_net``
+    is a line TOTAL, so using it as the unit price double-counts
+    whenever quantity > 1. Prefer unit_price_effective; otherwise
+    derive the unit price from line_total_net / quantity.
+    """
+    unit = li.get("unit_price_effective")
+    if unit is not None:
+        return unit
+    total = normalize_numeric_token(li.get("line_total_net"))
+    if not total:
+        return 0
+    qty = normalize_numeric_token(li.get("quantity")) or 1
+    return total / qty if qty > 0 else total
+
+
 def _convert_new_schema_to_legacy(payload: dict) -> dict:
     """
     Convert the new accounting schema to a backward-compatible format
@@ -148,7 +167,7 @@ def _convert_new_schema_to_legacy(payload: dict) -> dict:
         legacy_items.append({
             "item": li.get("description", ""),
             "quantity": li.get("quantity", 1),
-            "price": li.get("line_total_net", 0) or li.get("unit_price_effective", 0),
+            "price": _unit_price(li),
             # Preserve extra accounting fields
             "item_code": li.get("item_code"),
             "unit": li.get("unit", "pcs"),
@@ -259,11 +278,22 @@ def validate_ocr_output(payload: dict) -> dict:
             raise HTTPException(status_code=400, detail=f"Item ke-{index} tidak valid.")
         item_name = str(item.get("item") or item.get("description") or item.get("name") or "").strip() or f"item_{index}"
         qty_val = item.get("quantity") if item.get("quantity") is not None else item.get("qty")
-        price_val = item.get("price") if item.get("price") is not None else (item.get("line_total_net") or item.get("amount"))
+        price_val = item.get("price")
         quantity_int = normalize_integer_token(qty_val) if qty_val is not None else 1
-        price_float = normalize_numeric_token(price_val) if price_val is not None else 0.0
         if quantity_int is None or quantity_int < 1:
             quantity_int = 1
+        if price_val is None:
+            # No explicit unit price: derive it from the line total
+            # (a TOTAL, not a unit price) or an explicit unit price.
+            if item.get("unit_price_effective") is not None:
+                price_val = item.get("unit_price_effective")
+            else:
+                line_total = normalize_numeric_token(item.get("line_total_net"))
+                if line_total is not None:
+                    price_val = line_total / quantity_int
+                else:
+                    price_val = item.get("amount")
+        price_float = normalize_numeric_token(price_val) if price_val is not None else 0.0
         if price_float is None or price_float < 0:
             price_float = 0.0
 
@@ -275,10 +305,16 @@ def validate_ocr_output(payload: dict) -> dict:
         normalized_items.append(normalized_item)
 
     total_amount = payload.get("total_amount")
-    if total_amount is None:
+    normalized_total = (
+        normalize_numeric_token(total_amount) if total_amount is not None else None
+    )
+    if not normalized_total:
+        # Missing (converted new-schema payloads without grand_total
+        # become 0), zero, or unparseable totals fall back to the
+        # computed item sum instead of silently returning 0.0.
         total_amount = sum(i["price"] * i["quantity"] for i in normalized_items)
     else:
-        total_amount = normalize_numeric_token(total_amount) or 0.0
+        total_amount = normalized_total
 
     result = {**payload, "items": normalized_items, "total_amount": total_amount, "currency": payload.get("currency") or "IDR"}
     return result
