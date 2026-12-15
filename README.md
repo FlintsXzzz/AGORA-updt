@@ -1,5 +1,7 @@
 # AGORA AI Accountant 🤖📊
 
+> **SUPERSEDED** — merged into FlintsXzzz/AGORA (see AGORA PR/branch `fix/security-regression-and-updt-port`). Do not add new work here.
+
 **WhatsApp AI Accountant — B2B Micro-SaaS untuk UMKM Indonesia**
 
 AGORA lets Indonesian small businesses (UMKM) record income and expenses simply by chatting on WhatsApp — text, voice notes, or a photo of a receipt. An agentic AI pipeline (LangGraph + Gemini) extracts, validates, and stores every transaction, and syncs it to a multi-tenant web dashboard in real time.
