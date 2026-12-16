@@ -182,7 +182,7 @@
                 }
 
                 // Fetch summary
-                const sumRes = await fetch(summaryUrl);
+                const sumRes = await fetch(summaryUrl, { headers: userId ? { 'X-User-Id': userId } : {} });
                 const data = await sumRes.json();
 
                 // ── Correctly parse the nested response ──
@@ -205,7 +205,7 @@
                 document.getElementById('expenseBar').style.width = `${(summary.total_expense / maxVal) * 100}%`;
 
                 // Fetch transactions
-                const txRes = await fetch(txUrl);
+                const txRes = await fetch(txUrl, { headers: userId ? { 'X-User-Id': userId } : {} });
                 const txData = await txRes.json();
                 const transactions = txData.transactions;
 

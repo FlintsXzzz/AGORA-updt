@@ -206,6 +206,98 @@ class TestDashboardTransactions:
         assert body["transactions"][0]["type"] == "expense"
 
 
+class TestDashboardRoles:
+    """X-User-Id actor header: employees only ever see their own records."""
+
+    def _seed_tenant(self, client):
+        tenant = f"tenant-{uuid.uuid4().hex[:8]}"
+        owner = f"628{uuid.uuid4().int % 10**8:08d}"
+        employee = f"628{uuid.uuid4().int % 10**8:08d}"
+        # First transaction auto-creates the tenant.
+        client.post(
+            "/transactions",
+            json={
+                "tenant_id": tenant,
+                "user_id": owner,
+                "items": [{"item": "Sale", "quantity": 1, "price": 100000}],
+                "type": "income",
+                "category": "Penjualan",
+            },
+        )
+        for phone, role in ((owner, "owner"), (employee, "employee")):
+            resp = client.post(
+                "/users",
+                json={
+                    "phone_number": phone,
+                    "name": phone,
+                    "role": role,
+                    "tenant_id": tenant,
+                },
+            )
+            assert resp.status_code == 200
+        client.post(
+            "/transactions",
+            json={
+                "tenant_id": tenant,
+                "user_id": employee,
+                "items": [{"item": "Beli bahan", "quantity": 1, "price": 5000}],
+                "type": "expense",
+                "category": "Bahan Baku",
+            },
+        )
+        return tenant, owner, employee
+
+    def test_employee_summary_is_forced_to_own_records(self, client):
+        tenant, _owner, employee = self._seed_tenant(client)
+        body = client.get(
+            "/dashboard/summary",
+            params={"tenant_id": tenant},
+            headers={"X-User-Id": employee},
+        ).json()
+        assert body["scope"] == "own"
+        assert body["summary"]["total_income"] == 0
+        assert body["summary"]["total_expense"] == 5000
+
+    def test_employee_cannot_view_another_users_summary(self, client):
+        tenant, owner, employee = self._seed_tenant(client)
+        resp = client.get(
+            "/dashboard/summary",
+            params={"tenant_id": tenant, "user_id": owner},
+            headers={"X-User-Id": employee},
+        )
+        assert resp.status_code == 403
+
+    def test_employee_transactions_list_is_forced_to_own(self, client):
+        tenant, _owner, employee = self._seed_tenant(client)
+        body = client.get(
+            "/dashboard/transactions",
+            params={"tenant_id": tenant},
+            headers={"X-User-Id": employee},
+        ).json()
+        assert body["pagination"]["total_count"] == 1
+        assert body["transactions"][0]["total_amount"] == 5000
+
+    def test_owner_sees_tenant_wide_summary(self, client):
+        tenant, owner, _employee = self._seed_tenant(client)
+        body = client.get(
+            "/dashboard/summary",
+            params={"tenant_id": tenant},
+            headers={"X-User-Id": owner},
+        ).json()
+        assert body["scope"] == "tenant"
+        assert body["summary"]["total_income"] == 100000
+        assert body["summary"]["transaction_count"] == 2
+
+    def test_unknown_actor_rejected(self, client):
+        tenant, _owner, _employee = self._seed_tenant(client)
+        resp = client.get(
+            "/dashboard/summary",
+            params={"tenant_id": tenant},
+            headers={"X-User-Id": "628000000000"},
+        )
+        assert resp.status_code == 403
+
+
 class TestExtractReceiptValidation:
     def test_requires_file(self, client):
         # No AI keys or network involved — FastAPI rejects the empty upload.

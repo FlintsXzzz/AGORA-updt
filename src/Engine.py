@@ -23,6 +23,7 @@ from fastapi import (
     Query,
     BackgroundTasks,
     Request,
+    Header,
 )
 from fastapi.responses import HTMLResponse
 from fastapi.middleware.cors import CORSMiddleware
@@ -842,6 +843,37 @@ def _parse_date_bound(value: str, param: str, end_of_day: bool = False) -> datet
         )
 
 
+
+def _enforce_dashboard_role(db, tenant_id, actor_id, requested_user_id):
+    """Resolve the effective dashboard user filter from the actor header.
+
+    No X-User-Id header = legacy/dev caller, no enforcement (existing
+    behaviour). With a header, the actor must be a registered user of
+    the tenant; employees are forced to their own records and cannot
+    request another user's view (403), per the product rule that
+    staff never see tenant-wide totals.
+    """
+    if not actor_id:
+        return requested_user_id, None
+    actor = (
+        db.query(models.User)
+        .filter(models.User.id == actor_id, models.User.tenant_id == tenant_id)
+        .first()
+    )
+    if actor is None:
+        raise HTTPException(
+            status_code=403, detail="User tidak ditemukan di tenant ini."
+        )
+    if actor.role == "employee":
+        if requested_user_id and requested_user_id != actor_id:
+            raise HTTPException(
+                status_code=403,
+                detail="Karyawan hanya dapat melihat data sendiri.",
+            )
+        return actor_id, actor.role
+    return requested_user_id, actor.role
+
+
 @app.get("/dashboard/summary", tags=["Dashboard"])
 def get_dashboard_summary(
     tenant_id: str = Query("default-tenant", description="Tenant (business) ID"),
@@ -850,6 +882,7 @@ def get_dashboard_summary(
     ),
     date_from: Optional[str] = Query(None, description="Start date YYYY-MM-DD"),
     date_to: Optional[str] = Query(None, description="End date YYYY-MM-DD"),
+    x_user_id: Optional[str] = Header(None, alias="X-User-Id"),
     db: Session = Depends(get_db),
 ):
     """
@@ -859,6 +892,8 @@ def get_dashboard_summary(
     - Net profit/loss
     - Breakdown by category
     """
+    user_id, actor_role = _enforce_dashboard_role(db, tenant_id, x_user_id, user_id)
+
     # Resolve tenant name
     tenant = db.query(models.Tenant).filter(models.Tenant.id == tenant_id).first()
     tenant_name = tenant.name if tenant else tenant_id
@@ -904,6 +939,8 @@ def get_dashboard_summary(
         "tenant_id": tenant_id,
         "tenant_name": tenant_name,
         "user_id": user_id,
+        "actor_role": actor_role,
+        "scope": "own" if actor_role == "employee" else "tenant",
         "period": {"from": date_from, "to": date_to},
         "summary": {
             "total_income": round(total_income, 2),
@@ -929,12 +966,15 @@ def get_dashboard_transactions(
     date_to: Optional[str] = Query(None, description="End date YYYY-MM-DD"),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
+    x_user_id: Optional[str] = Header(None, alias="X-User-Id"),
     db: Session = Depends(get_db),
 ):
     """
     Returns paginated, filtered transaction list for the web dashboard.
     Supports filtering by type, category, and date range.
     """
+    user_id, _actor_role = _enforce_dashboard_role(db, tenant_id, x_user_id, user_id)
+
     query = db.query(models.Transaction).filter(
         models.Transaction.tenant_id == tenant_id
     )
