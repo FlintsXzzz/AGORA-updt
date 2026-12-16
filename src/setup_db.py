@@ -32,7 +32,7 @@ def check_env():
     print_step(0, "Memeriksa konfigurasi .env")
 
     if not DATABASE_URL or "your_project_ref" in DATABASE_URL or "your_db_password" in DATABASE_URL:
-        print("❌ ERROR: DATABASE_URL belum dikonfigurasi!")
+        print("ERROR: DATABASE_URL belum dikonfigurasi!")
         print()
         print("Buka file .env dan ganti DATABASE_URL dengan URL dari Supabase.")
         print("Contoh format:")
@@ -52,7 +52,7 @@ def check_env():
         masked = masked[:start] + "****" + masked[end:]
     except ValueError:
         pass
-    print(f"✅ DATABASE_URL terdeteksi: {masked}")
+    print(f"DATABASE_URL terdeteksi: {masked}")
 
 
 def test_connection():
@@ -66,11 +66,11 @@ def test_connection():
         with engine.connect() as conn:
             result = conn.execute(text("SELECT version();"))
             version = result.scalar()
-            print(f"✅ Berhasil terhubung ke database!")
+            print(f"Berhasil terhubung ke database!")
             print(f"   PostgreSQL version: {version[:60]}...")
             return True
     except Exception as e:
-        print(f"❌ Gagal terhubung ke database: {e}")
+        print(f"Gagal terhubung ke database: {e}")
         print()
         print("Kemungkinan masalah:")
         print("  - URL salah atau password salah")
@@ -90,9 +90,9 @@ def enable_pgvector():
         with engine.connect() as conn:
             conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector;"))
             conn.commit()
-            print("✅ Ekstensi pgvector berhasil diaktifkan!")
+            print("Ekstensi pgvector berhasil diaktifkan!")
     except Exception as e:
-        print(f"⚠️  Gagal mengaktifkan pgvector: {e}")
+        print(f" Gagal mengaktifkan pgvector: {e}")
         print("   (Pastikan pgvector sudah diaktifkan di Supabase Dashboard → Database → Extensions)")
         print("   Lanjut ke step berikutnya...")
 
@@ -114,28 +114,28 @@ def run_migrations():
             cwd=migrations_dir if os.path.isdir(migrations_dir) else src_dir,
         )
         if result.returncode == 0:
-            print("✅ Migrasi berhasil! Tabel sudah terbuat:")
+            print("Migrasi berhasil! Tabel sudah terbuat:")
             print("   - tenants (data bisnis/toko)")
             print("   - users (pemilik & karyawan)")
             print("   - transactions (catatan transaksi)")
         else:
             stderr = result.stderr.strip()
             if "already exists" in stderr.lower() or "already up to date" in stderr.lower():
-                print("✅ Tabel sudah ada sebelumnya (up to date).")
+                print("Tabel sudah ada sebelumnya (up to date).")
             else:
-                print(f"⚠️  Alembic output: {stderr}")
+                print(f" Alembic output: {stderr}")
                 # Try fallback: create tables directly
                 print("   Mencoba membuat tabel secara langsung...")
                 from database import engine, Base
                 import models  # noqa: F401
                 Base.metadata.create_all(bind=engine)
-                print("✅ Tabel berhasil dibuat via create_all()!")
+                print("Tabel berhasil dibuat via create_all()!")
     except FileNotFoundError:
-        print("⚠️  Alembic tidak ditemukan, membuat tabel secara langsung...")
+        print(" Alembic tidak ditemukan, membuat tabel secara langsung...")
         from database import engine, Base
         import models  # noqa: F401
         Base.metadata.create_all(bind=engine)
-        print("✅ Tabel berhasil dibuat via create_all()!")
+        print("Tabel berhasil dibuat via create_all()!")
 
 
 def seed_data():
@@ -153,12 +153,12 @@ def seed_data():
         ).first()
 
         if existing_tenant:
-            print("ℹ️  Tenant 'default-tenant' sudah ada, skip seeding.")
+            print("ℹ Tenant 'default-tenant' sudah ada, skip seeding.")
         else:
             tenant = models.Tenant(id="default-tenant", name="Toko Uji Coba RapiKas")
             db.add(tenant)
             db.commit()
-            print("✅ Tenant dibuat: 'Toko Uji Coba RapiKas' (ID: default-tenant)")
+            print("Tenant dibuat: 'Toko Uji Coba RapiKas' (ID: default-tenant)")
 
         # Check if owner user already exists
         existing_user = db.query(models.User).filter(
@@ -166,7 +166,7 @@ def seed_data():
         ).first()
 
         if existing_user:
-            print("ℹ️  User owner '628123456789' sudah ada, skip seeding.")
+            print("ℹ User owner '628123456789' sudah ada, skip seeding.")
         else:
             owner = models.User(
                 id="628123456789",
@@ -175,11 +175,11 @@ def seed_data():
             )
             db.add(owner)
             db.commit()
-            print("✅ User owner dibuat: '628123456789'")
+            print("User owner dibuat: '628123456789'")
 
     except Exception as e:
         db.rollback()
-        print(f"❌ Gagal seeding: {e}")
+        print(f"Gagal seeding: {e}")
     finally:
         db.close()
 
@@ -187,7 +187,7 @@ def seed_data():
 def print_summary():
     """Final summary."""
     print(f"\n{'='*60}")
-    print("  🎉 SETUP DATABASE SELESAI!")
+    print("  SETUP DATABASE SELESAI!")
     print(f"{'='*60}")
     print()
     print("Selanjutnya:")
@@ -204,7 +204,7 @@ def print_summary():
 
 if __name__ == "__main__":
     print()
-    print("🚀 RapiKas Agent — Database Setup")
+    print("RapiKas Agent — Database Setup")
     print("=" * 60)
 
     check_env()

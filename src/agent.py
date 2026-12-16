@@ -93,7 +93,7 @@ RIWAYAT TRANSAKSI TENANT (RAG CONTEXT):
 def get_model():
     """Returns Gemini model bound with agent tools."""
     return ChatGoogleGenerativeAI(
-        model="gemini-2.5-flash",
+        model="gemini-3.6-flash",
         temperature=0.1,
     ).bind_tools(agent_tools)
 

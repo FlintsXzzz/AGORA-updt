@@ -1,3 +1,7 @@
+<div align="center">
+  <img src="rapikas-agent-logo.png" alt="RapiKas Agent Logo" width="200" />
+</div>
+
 # RapiKas Agent (lab) 🤖📊
 
 > **EXPERIMENTAL LAB** — prototype surface (LangGraph agent loop, voice pipeline, dashboard, RAG) for features being ported one-by-one into production **FlintsXzzz/rapikas**. OCR helpers were already ported (see rapikas ADR 0001). Do not run against real users, and do not add production features here.
