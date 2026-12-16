@@ -8,6 +8,10 @@ RapiKas Agent lets Indonesian small businesses (UMKM) record income and expenses
 
 > Dibuat untuk **Vibecode @ Antigravity**. Lihat `deskripsi_projek.md` untuk latar belakang produk lengkap.
 
+## 🧪 Lab, not production — vs RapiKas
+
+Repo ini adalah **lab eksperimen**: agent percakapan (teks + voice note + foto nota, clarification-first), dashboard web per-tenant, dan RAG pgvector — semuanya permukaan prototipe untuk fitur yang sedang diuji sebelum dipromosikan. **Produksi ada di `FlintsXzzz/rapikas`**: WhatsApp Web gateway + AI engine deterministik, tanpa agent percakapan/dashboard/voice, dengan hardening keamanan (auth fail-closed, idempotency, rate limiting) dan suite regresi. Jangan deploy repo ini untuk user nyata; fitur yang lolos uji di sini dipindahkan satu per satu ke rapikas (aturan graduasi: lihat `docs/differentiation.md` di rapikas).
+
 ## Why RapiKas Agent?
 
 - **No new app to learn** — bookkeeping happens inside WhatsApp.
@@ -117,7 +121,7 @@ uvicorn Engine:app --host 0.0.0.0 --port 8000
 - Swagger UI: http://localhost:8000/docs
 - Dashboard UI: http://localhost:8000/dashboard/ui/default-tenant
 
-### 5. Connect WhatsApp (production)
+### 5. Connect WhatsApp (Meta Cloud API)
 
 1. Deploy the engine somewhere publicly reachable (Railway/Render/Ngrok).
 2. In the [Meta Developer Console](https://developers.facebook.com), register the webhook:
