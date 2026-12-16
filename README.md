@@ -101,6 +101,7 @@ Copy `.env.example` to `.env` and fill in:
 | `META_ACCESS_TOKEN` | for WhatsApp | WhatsApp Cloud API token |
 | `META_PHONE_NUMBER_ID` | for WhatsApp | Sender phone number ID |
 | `META_VERIFY_TOKEN` | for WhatsApp | Webhook verification secret (default: `agora_verify_token`) |
+| `META_APP_SECRET` | for WhatsApp | Verifies `X-Hub-Signature-256` on webhook POSTs (401 on mismatch). Empty = dev-only, verification skipped with a warning — never deploy a public webhook without it |
 | `AGORA_ENGINE_URL` | optional | Public base URL used in dashboard links (default `http://localhost:8000`) |
 
 ### 3. Set up the database

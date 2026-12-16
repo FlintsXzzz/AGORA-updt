@@ -43,6 +43,58 @@ class TestWebhookVerification:
         assert resp.json() == {"status": "ok"}
 
 
+class TestWebhookSignature:
+    """X-Hub-Signature-256 verification when META_APP_SECRET is set."""
+
+    SECRET = "test-app-secret"
+
+    def _signed(self, secret):
+        import hashlib
+        import hmac
+        import json
+
+        raw = json.dumps({"entry": []}).encode()
+        sig = "sha256=" + hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()
+        return raw, sig
+
+    def test_valid_signature_accepted(self, client, monkeypatch):
+        import Engine
+
+        monkeypatch.setattr(Engine, "META_APP_SECRET", self.SECRET)
+        raw, sig = self._signed(self.SECRET)
+        resp = client.post(
+            "/webhook",
+            content=raw,
+            headers={
+                "Content-Type": "application/json",
+                "X-Hub-Signature-256": sig,
+            },
+        )
+        assert resp.status_code == 200
+
+    def test_invalid_signature_rejected(self, client, monkeypatch):
+        import Engine
+
+        monkeypatch.setattr(Engine, "META_APP_SECRET", self.SECRET)
+        raw, _ = self._signed(self.SECRET)
+        resp = client.post(
+            "/webhook",
+            content=raw,
+            headers={
+                "Content-Type": "application/json",
+                "X-Hub-Signature-256": "sha256=" + "0" * 64,
+            },
+        )
+        assert resp.status_code == 401
+
+    def test_missing_signature_rejected_when_secret_set(self, client, monkeypatch):
+        import Engine
+
+        monkeypatch.setattr(Engine, "META_APP_SECRET", self.SECRET)
+        resp = client.post("/webhook", json={"entry": []})
+        assert resp.status_code == 401
+
+
 class TestTransactions:
     def _payload(self, **overrides):
         payload = {
@@ -107,9 +159,9 @@ class TestDashboardSummary:
             },
         )
 
-        summary = client.get(
-            "/dashboard/summary", params={"tenant_id": tenant}
-        ).json()["summary"]
+        summary = client.get("/dashboard/summary", params={"tenant_id": tenant}).json()[
+            "summary"
+        ]
         assert summary["total_income"] == 100000
         assert summary["total_expense"] == 30000
         assert summary["net_profit"] == 70000

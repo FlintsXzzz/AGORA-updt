@@ -14,7 +14,16 @@ Endpoints:
   GET  /tenants/{tenant_id}/users — List all users in a tenant
 """
 
-from fastapi import FastAPI, File, UploadFile, HTTPException, Depends, Query, BackgroundTasks, Request
+from fastapi import (
+    FastAPI,
+    File,
+    UploadFile,
+    HTTPException,
+    Depends,
+    Query,
+    BackgroundTasks,
+    Request,
+)
 from fastapi.responses import HTMLResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
@@ -28,6 +37,8 @@ import httpx
 import json
 import uuid
 import re
+import hashlib
+import hmac
 import asyncio
 from datetime import datetime, timezone, date
 from typing import Optional, List
@@ -52,11 +63,16 @@ app.add_middleware(
 
 
 META_VERIFY_TOKEN = os.getenv("META_VERIFY_TOKEN", "agora_verify_token")
+# App Secret from Meta app settings; used to verify X-Hub-Signature-256
+# on webhook POSTs. Empty (dev only) skips verification with a warning —
+# never deploy a public webhook URL without it set.
+META_APP_SECRET = os.getenv("META_APP_SECRET", "")
 
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Database Dependency
 # ─────────────────────────────────────────────────────────────────────────────
+
 
 def get_db():
     db = SessionLocal()
@@ -69,6 +85,7 @@ def get_db():
 # ─────────────────────────────────────────────────────────────────────────────
 # Numeric Normalizers
 # ─────────────────────────────────────────────────────────────────────────────
+
 
 def normalize_numeric_token(token: str) -> float | None:
     if token is None:
@@ -119,16 +136,23 @@ def normalize_integer_token(token) -> int | None:
 # OCR Helpers (unchanged from original, kept for /extract-receipt)
 # ─────────────────────────────────────────────────────────────────────────────
 
+
 def normalize_ocr_payload(extracted_text: str) -> dict:
     """Parse OCR output into structured dict. Handles both new accounting schema and legacy format."""
-    cleaned_text = re.sub(r'```(?:json)?\n?|```', '', extracted_text).strip()
+    cleaned_text = re.sub(r"```(?:json)?\n?|```", "", extracted_text).strip()
     try:
         parsed = json.loads(cleaned_text)
         if isinstance(parsed, dict):
             return parsed
     except Exception:
         pass
-    return {"raw_text": extracted_text, "line_items": [], "items": [], "financial_summary": {"grand_total": 0}, "currency": "IDR"}
+    return {
+        "raw_text": extracted_text,
+        "line_items": [],
+        "items": [],
+        "financial_summary": {"grand_total": 0},
+        "currency": "IDR",
+    }
 
 
 def _unit_price(li: dict):
@@ -164,23 +188,27 @@ def _convert_new_schema_to_legacy(payload: dict) -> dict:
     # Convert line_items to legacy items format
     legacy_items = []
     for li in line_items:
-        legacy_items.append({
-            "item": li.get("description", ""),
-            "quantity": li.get("quantity", 1),
-            "price": _unit_price(li),
-            # Preserve extra accounting fields
-            "item_code": li.get("item_code"),
-            "unit": li.get("unit", "pcs"),
-            "unit_price_effective": li.get("unit_price_effective", 0),
-            "discount_amount": li.get("discount_amount", 0),
-            "line_total_net": li.get("line_total_net", 0),
-            "account_mapping": li.get("account_mapping", ""),
-        })
+        legacy_items.append(
+            {
+                "item": li.get("description", ""),
+                "quantity": li.get("quantity", 1),
+                "price": _unit_price(li),
+                # Preserve extra accounting fields
+                "item_code": li.get("item_code"),
+                "unit": li.get("unit", "pcs"),
+                "unit_price_effective": li.get("unit_price_effective", 0),
+                "discount_amount": li.get("discount_amount", 0),
+                "line_total_net": li.get("line_total_net", 0),
+                "account_mapping": li.get("account_mapping", ""),
+            }
+        )
 
     vendor = doc_meta.get("vendor", {})
 
     return {
-        "merchant_name": vendor.get("name", "") if isinstance(vendor, dict) else str(vendor),
+        "merchant_name": vendor.get("name", "")
+        if isinstance(vendor, dict)
+        else str(vendor),
         "transaction_date": doc_meta.get("transaction_date"),
         "payment_method": None,
         "items": legacy_items,
@@ -189,7 +217,9 @@ def _convert_new_schema_to_legacy(payload: dict) -> dict:
         # Accounting-specific fields
         "document_type": doc_meta.get("document_type", "STRUK"),
         "invoice_number": doc_meta.get("invoice_number"),
-        "vendor_name": vendor.get("name", "") if isinstance(vendor, dict) else str(vendor),
+        "vendor_name": vendor.get("name", "")
+        if isinstance(vendor, dict)
+        else str(vendor),
         "due_date": doc_meta.get("due_date"),
         "customer": doc_meta.get("customer", {}),
         "tax_ppn": fin_summary.get("tax_ppn", 0),
@@ -221,10 +251,27 @@ def fallback_parse_items(payload: dict) -> list[dict]:
 
     fallback_items = []
     skip_prefixes = (
-        "total", "bayar", "kasir", "tanggal", "transaksi", "terima kasih",
-        "thank you", "subtotal", "diskon", "ppn", "kembalian", "cash",
-        "alfamart", "indomaret", "receipt", "member", "promo", "alamat",
-        "store", "no.", "nomor",
+        "total",
+        "bayar",
+        "kasir",
+        "tanggal",
+        "transaksi",
+        "terima kasih",
+        "thank you",
+        "subtotal",
+        "diskon",
+        "ppn",
+        "kembalian",
+        "cash",
+        "alfamart",
+        "indomaret",
+        "receipt",
+        "member",
+        "promo",
+        "alamat",
+        "store",
+        "no.",
+        "nomor",
     )
     for line in raw_text.splitlines():
         cleaned = re.sub(r"\s+", " ", line.strip())
@@ -253,14 +300,18 @@ def fallback_parse_items(payload: dict) -> list[dict]:
             quantity = normalize_integer_token(qty) if qty else 1
             normalized_price = normalize_numeric_token(price or "0")
             if name and normalized_price is not None and normalized_price >= 0:
-                fallback_items.append({"item": name, "quantity": quantity or 1, "price": normalized_price})
+                fallback_items.append(
+                    {"item": name, "quantity": quantity or 1, "price": normalized_price}
+                )
     return fallback_items
 
 
 def validate_ocr_output(payload: dict) -> dict:
     """Validate and normalize OCR output. Handles both new accounting schema and legacy."""
     if not isinstance(payload, dict):
-        raise HTTPException(status_code=400, detail="OCR output harus berupa objek JSON.")
+        raise HTTPException(
+            status_code=400, detail="OCR output harus berupa objek JSON."
+        )
 
     # Detect new accounting schema and convert
     if "document_metadata" in payload or "line_items" in payload:
@@ -270,14 +321,25 @@ def validate_ocr_output(payload: dict) -> dict:
     if not isinstance(items, list) or len(items) == 0:
         items = fallback_parse_items(payload)
     if not isinstance(items, list) or len(items) == 0:
-        raise HTTPException(status_code=400, detail="OCR output harus berisi minimal 1 item transaksi.")
+        raise HTTPException(
+            status_code=400, detail="OCR output harus berisi minimal 1 item transaksi."
+        )
 
     normalized_items = []
     for index, item in enumerate(items, start=1):
         if not isinstance(item, dict):
             raise HTTPException(status_code=400, detail=f"Item ke-{index} tidak valid.")
-        item_name = str(item.get("item") or item.get("description") or item.get("name") or "").strip() or f"item_{index}"
-        qty_val = item.get("quantity") if item.get("quantity") is not None else item.get("qty")
+        item_name = (
+            str(
+                item.get("item") or item.get("description") or item.get("name") or ""
+            ).strip()
+            or f"item_{index}"
+        )
+        qty_val = (
+            item.get("quantity")
+            if item.get("quantity") is not None
+            else item.get("qty")
+        )
         price_val = item.get("price")
         quantity_int = normalize_integer_token(qty_val) if qty_val is not None else 1
         if quantity_int is None or quantity_int < 1:
@@ -293,13 +355,26 @@ def validate_ocr_output(payload: dict) -> dict:
                     price_val = line_total / quantity_int
                 else:
                     price_val = item.get("amount")
-        price_float = normalize_numeric_token(price_val) if price_val is not None else 0.0
+        price_float = (
+            normalize_numeric_token(price_val) if price_val is not None else 0.0
+        )
         if price_float is None or price_float < 0:
             price_float = 0.0
 
-        normalized_item = {"item": item_name, "quantity": quantity_int, "price": price_float}
+        normalized_item = {
+            "item": item_name,
+            "quantity": quantity_int,
+            "price": price_float,
+        }
         # Preserve accounting fields if present
-        for extra_key in ("item_code", "unit", "unit_price_effective", "discount_amount", "line_total_net", "account_mapping"):
+        for extra_key in (
+            "item_code",
+            "unit",
+            "unit_price_effective",
+            "discount_amount",
+            "line_total_net",
+            "account_mapping",
+        ):
             if extra_key in item:
                 normalized_item[extra_key] = item[extra_key]
         normalized_items.append(normalized_item)
@@ -316,13 +391,19 @@ def validate_ocr_output(payload: dict) -> dict:
     else:
         total_amount = normalized_total
 
-    result = {**payload, "items": normalized_items, "total_amount": total_amount, "currency": payload.get("currency") or "IDR"}
+    result = {
+        **payload,
+        "items": normalized_items,
+        "total_amount": total_amount,
+        "currency": payload.get("currency") or "IDR",
+    }
     return result
 
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Pydantic Models
 # ─────────────────────────────────────────────────────────────────────────────
+
 
 class TransactionItem(BaseModel):
     item: str = Field(..., min_length=1)
@@ -348,15 +429,20 @@ class SaveTransactionRequest(BaseModel):
 
 
 class RegisterUserRequest(BaseModel):
-    phone_number: str = Field(..., description="WhatsApp phone number (E.164 format, e.g. 628123456789)")
+    phone_number: str = Field(
+        ..., description="WhatsApp phone number (E.164 format, e.g. 628123456789)"
+    )
     name: Optional[str] = None
     role: str = Field(default="employee", description="'owner' or 'employee'")
-    tenant_id: str = Field(..., description="The tenant (business) ID this user belongs to")
+    tenant_id: str = Field(
+        ..., description="The tenant (business) ID this user belongs to"
+    )
 
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Routes — Health
 # ─────────────────────────────────────────────────────────────────────────────
+
 
 @app.get("/", tags=["Health"])
 def read_root():
@@ -366,6 +452,7 @@ def read_root():
 # ─────────────────────────────────────────────────────────────────────────────
 # Routes — WhatsApp Webhook
 # ─────────────────────────────────────────────────────────────────────────────
+
 
 @app.get("/webhook", tags=["WhatsApp"])
 def verify_webhook(
@@ -379,10 +466,13 @@ def verify_webhook(
     Must return hub.challenge as plain integer to confirm ownership.
     """
     from fastapi.responses import PlainTextResponse
+
     if hub_mode == "subscribe" and hub_verify_token == META_VERIFY_TOKEN:
         print(f"[WEBHOOK] Verification successful.")
         return PlainTextResponse(content=str(hub_challenge))
-    raise HTTPException(status_code=403, detail="Webhook verification failed — invalid verify token.")
+    raise HTTPException(
+        status_code=403, detail="Webhook verification failed — invalid verify token."
+    )
 
 
 @app.post("/webhook", tags=["WhatsApp"])
@@ -393,8 +483,20 @@ async def receive_webhook(request: Request, background_tasks: BackgroundTasks):
     Immediately returns 200 OK to Meta, then processes the message
     asynchronously in the background via BackgroundTasks.
     """
+    raw_body = await request.body()
+    if META_APP_SECRET:
+        signature = request.headers.get("X-Hub-Signature-256", "")
+        expected = (
+            "sha256="
+            + hmac.new(META_APP_SECRET.encode(), raw_body, hashlib.sha256).hexdigest()
+        )
+        if not hmac.compare_digest(signature, expected):
+            raise HTTPException(status_code=401, detail="Invalid webhook signature.")
+    else:
+        print("[WEBHOOK] WARNING: META_APP_SECRET not set — signature not verified.")
+
     try:
-        body = await request.json()
+        body = json.loads(raw_body) if raw_body else {}
     except Exception:
         # Meta sometimes sends empty pings; always return 200
         return {"status": "ok"}
@@ -429,6 +531,7 @@ def _run_async_task(message_data: dict):
 
     def run_in_thread():
         import asyncio as _asyncio
+
         loop = _asyncio.new_event_loop()
         _asyncio.set_event_loop(loop)
         try:
@@ -443,6 +546,7 @@ def _run_async_task(message_data: dict):
 # ─────────────────────────────────────────────────────────────────────────────
 # Routes — OCR / Receipt Extraction
 # ─────────────────────────────────────────────────────────────────────────────
+
 
 @app.post("/extract-receipt", tags=["AI"])
 def extract_receipt(file: UploadFile = File(...)):
@@ -460,11 +564,18 @@ def extract_receipt(file: UploadFile = File(...)):
             detail="Tidak ada AI provider yang tersedia (GOOGLE_API_KEY kosong).",
         )
     try:
-        extracted_text = _call_gemini_ocr(base64_image, file.content_type or "image/jpeg")
+        extracted_text = _call_gemini_ocr(
+            base64_image, file.content_type or "image/jpeg"
+        )
         normalized_data = normalize_ocr_payload(extracted_text)
         validated_ocr = validate_ocr_output(normalized_data)
         print(f"[OCR] Gemini success: {file.filename}")
-        return {"filename": file.filename, "status": "success", "provider": "gemini", "data": validated_ocr}
+        return {
+            "filename": file.filename,
+            "status": "success",
+            "provider": "gemini",
+            "data": validated_ocr,
+        }
     except HTTPException:
         raise
     except Exception as gemini_err:
@@ -581,9 +692,16 @@ Jangan tambahkan teks apapun sebelum atau sesudah JSON."""
             except Exception as e:
                 last_error = e
                 err_str = str(e)
-                if "503" in err_str or "UNAVAILABLE" in err_str or "429" in err_str or "RESOURCE_EXHAUSTED" in err_str:
+                if (
+                    "503" in err_str
+                    or "UNAVAILABLE" in err_str
+                    or "429" in err_str
+                    or "RESOURCE_EXHAUSTED" in err_str
+                ):
                     wait_time = (attempt + 1) * 3  # 3s, 6s
-                    print(f"[OCR] ⚠️ {model_name} unavailable (attempt {attempt + 1}), waiting {wait_time}s...")
+                    print(
+                        f"[OCR] ⚠️ {model_name} unavailable (attempt {attempt + 1}), waiting {wait_time}s..."
+                    )
                     time.sleep(wait_time)
                     continue
                 else:
@@ -595,16 +713,24 @@ Jangan tambahkan teks apapun sebelum atau sesudah JSON."""
     raise RuntimeError(f"Semua model Gemini gagal setelah retry: {last_error}")
 
 
-
 # ─────────────────────────────────────────────────────────────────────────────
 # Routes — Transactions (Manual / Raw)
 # ─────────────────────────────────────────────────────────────────────────────
 
+
 @app.get("/transactions", tags=["Transactions"])
 def get_all_transactions(db: Session = Depends(get_db)):
     """Returns all transactions (no tenant filter). For debugging only."""
-    transactions = db.query(models.Transaction).order_by(models.Transaction.created_at.desc()).all()
-    return {"status": "success", "count": len(transactions), "transactions": transactions}
+    transactions = (
+        db.query(models.Transaction)
+        .order_by(models.Transaction.created_at.desc())
+        .all()
+    )
+    return {
+        "status": "success",
+        "count": len(transactions),
+        "transactions": transactions,
+    }
 
 
 @app.post("/transactions", tags=["Transactions"])
@@ -621,14 +747,24 @@ def save_transaction(payload: SaveTransactionRequest, db: Session = Depends(get_
             normalized_items = []
             for item in raw_items:
                 if isinstance(item, dict):
-                    normalized_items.append({
-                        "item": str(item.get("item") or item.get("name") or "Unknown"),
-                        "quantity": int(item.get("quantity") or item.get("qty") or 1),
-                        "price": float(item.get("price") or item.get("amount") or 0),
-                    })
+                    normalized_items.append(
+                        {
+                            "item": str(
+                                item.get("item") or item.get("name") or "Unknown"
+                            ),
+                            "quantity": int(
+                                item.get("quantity") or item.get("qty") or 1
+                            ),
+                            "price": float(
+                                item.get("price") or item.get("amount") or 0
+                            ),
+                        }
+                    )
 
         if not normalized_items:
-            raise HTTPException(status_code=400, detail="Payload harus berisi field items yang valid.")
+            raise HTTPException(
+                status_code=400, detail="Payload harus berisi field items yang valid."
+            )
 
         total_amount = payload.total_amount or float(
             sum(i["price"] * i["quantity"] for i in normalized_items)
@@ -679,12 +815,15 @@ def save_transaction(payload: SaveTransactionRequest, db: Session = Depends(get_
     except HTTPException:
         raise
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Gagal menyimpan transaksi: {str(exc)}")
+        raise HTTPException(
+            status_code=500, detail=f"Gagal menyimpan transaksi: {str(exc)}"
+        )
 
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Routes — Dashboard
 # ─────────────────────────────────────────────────────────────────────────────
+
 
 def _parse_date_bound(value: str, param: str, end_of_day: bool = False) -> datetime:
     """Parse a YYYY-MM-DD dashboard filter bound or raise HTTP 400.
@@ -706,7 +845,9 @@ def _parse_date_bound(value: str, param: str, end_of_day: bool = False) -> datet
 @app.get("/dashboard/summary", tags=["Dashboard"])
 def get_dashboard_summary(
     tenant_id: str = Query("default-tenant", description="Tenant (business) ID"),
-    user_id: Optional[str] = Query(None, description="Filter by specific user (phone number)"),
+    user_id: Optional[str] = Query(
+        None, description="Filter by specific user (phone number)"
+    ),
     date_from: Optional[str] = Query(None, description="Start date YYYY-MM-DD"),
     date_to: Optional[str] = Query(None, description="End date YYYY-MM-DD"),
     db: Session = Depends(get_db),
@@ -722,7 +863,9 @@ def get_dashboard_summary(
     tenant = db.query(models.Tenant).filter(models.Tenant.id == tenant_id).first()
     tenant_name = tenant.name if tenant else tenant_id
 
-    query = db.query(models.Transaction).filter(models.Transaction.tenant_id == tenant_id)
+    query = db.query(models.Transaction).filter(
+        models.Transaction.tenant_id == tenant_id
+    )
 
     # Filter by user_id if provided
     if user_id:
@@ -775,8 +918,12 @@ def get_dashboard_summary(
 @app.get("/dashboard/transactions", tags=["Dashboard"])
 def get_dashboard_transactions(
     tenant_id: str = Query("default-tenant"),
-    user_id: Optional[str] = Query(None, description="Filter by specific user (phone number)"),
-    type: Optional[str] = Query(None, description="Filter by type: 'income' or 'expense'"),
+    user_id: Optional[str] = Query(
+        None, description="Filter by specific user (phone number)"
+    ),
+    type: Optional[str] = Query(
+        None, description="Filter by type: 'income' or 'expense'"
+    ),
     category: Optional[str] = Query(None, description="Filter by category"),
     date_from: Optional[str] = Query(None, description="Start date YYYY-MM-DD"),
     date_to: Optional[str] = Query(None, description="End date YYYY-MM-DD"),
@@ -788,7 +935,9 @@ def get_dashboard_transactions(
     Returns paginated, filtered transaction list for the web dashboard.
     Supports filtering by type, category, and date range.
     """
-    query = db.query(models.Transaction).filter(models.Transaction.tenant_id == tenant_id)
+    query = db.query(models.Transaction).filter(
+        models.Transaction.tenant_id == tenant_id
+    )
 
     # Filter by user_id if provided
     if user_id:
@@ -832,7 +981,9 @@ def get_dashboard_transactions(
                 "total_amount": t.total_amount,
                 "currency": t.currency,
                 "merchant_name": t.merchant_name,
-                "transaction_date": t.transaction_date.isoformat() if t.transaction_date else None,
+                "transaction_date": t.transaction_date.isoformat()
+                if t.transaction_date
+                else None,
                 "payment_method": t.payment_method,
                 "items": t.items,
                 "notes": t.notes,
@@ -848,6 +999,7 @@ def get_dashboard_transactions(
 # Routes — User Management
 # ─────────────────────────────────────────────────────────────────────────────
 
+
 @app.post("/users", tags=["User Management"])
 def register_user(payload: RegisterUserRequest, db: Session = Depends(get_db)):
     """
@@ -855,14 +1007,18 @@ def register_user(payload: RegisterUserRequest, db: Session = Depends(get_db)):
     The phone_number is used as the WhatsApp sender ID.
     """
     # Ensure tenant exists
-    tenant = db.query(models.Tenant).filter(models.Tenant.id == payload.tenant_id).first()
+    tenant = (
+        db.query(models.Tenant).filter(models.Tenant.id == payload.tenant_id).first()
+    )
     if not tenant:
         raise HTTPException(
             status_code=404,
             detail=f"Tenant '{payload.tenant_id}' tidak ditemukan. Buat tenant terlebih dahulu.",
         )
 
-    existing = db.query(models.User).filter(models.User.id == payload.phone_number).first()
+    existing = (
+        db.query(models.User).filter(models.User.id == payload.phone_number).first()
+    )
     if existing:
         raise HTTPException(
             status_code=409,
@@ -870,7 +1026,9 @@ def register_user(payload: RegisterUserRequest, db: Session = Depends(get_db)):
         )
 
     if payload.role not in ("owner", "employee"):
-        raise HTTPException(status_code=400, detail="Role harus 'owner' atau 'employee'.")
+        raise HTTPException(
+            status_code=400, detail="Role harus 'owner' atau 'employee'."
+        )
 
     user = models.User(
         id=payload.phone_number,
@@ -898,7 +1056,9 @@ def list_tenant_users(tenant_id: str, db: Session = Depends(get_db)):
     """List all registered users (owners + employees) for a tenant."""
     tenant = db.query(models.Tenant).filter(models.Tenant.id == tenant_id).first()
     if not tenant:
-        raise HTTPException(status_code=404, detail=f"Tenant '{tenant_id}' tidak ditemukan.")
+        raise HTTPException(
+            status_code=404, detail=f"Tenant '{tenant_id}' tidak ditemukan."
+        )
 
     users = db.query(models.User).filter(models.User.tenant_id == tenant_id).all()
     return {
@@ -906,8 +1066,7 @@ def list_tenant_users(tenant_id: str, db: Session = Depends(get_db)):
         "tenant_id": tenant_id,
         "tenant_name": tenant.name,
         "users": [
-            {"phone_number": u.id, "name": u.name, "role": u.role}
-            for u in users
+            {"phone_number": u.id, "name": u.name, "role": u.role} for u in users
         ],
     }
 
@@ -918,33 +1077,37 @@ def dashboard_ui(tenant_id: str, db: Session = Depends(get_db)):
     tenant = db.query(models.Tenant).filter(models.Tenant.id == tenant_id).first()
     if not tenant:
         raise HTTPException(status_code=404, detail="Tenant tidak ditemukan.")
-    
+
     html_path = os.path.join(os.path.dirname(__file__), "dashboard.html")
     if not os.path.exists(html_path):
         raise HTTPException(status_code=404, detail="Dashboard UI file not found.")
-        
+
     with open(html_path, "r", encoding="utf-8") as f:
         html_content = f.read()
-        
+
     return HTMLResponse(content=html_content)
 
 
-@app.get("/dashboard/ui/{tenant_id}/{user_id}", tags=["Dashboard"], response_class=HTMLResponse)
+@app.get(
+    "/dashboard/ui/{tenant_id}/{user_id}",
+    tags=["Dashboard"],
+    response_class=HTMLResponse,
+)
 def dashboard_ui_per_user(tenant_id: str, user_id: str, db: Session = Depends(get_db)):
     """Menampilkan visual dashboard (HTML) untuk satu user spesifik."""
     tenant = db.query(models.Tenant).filter(models.Tenant.id == tenant_id).first()
     if not tenant:
         raise HTTPException(status_code=404, detail="Tenant tidak ditemukan.")
-    
+
     user = db.query(models.User).filter(models.User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="User tidak ditemukan.")
-    
+
     html_path = os.path.join(os.path.dirname(__file__), "dashboard.html")
     if not os.path.exists(html_path):
         raise HTTPException(status_code=404, detail="Dashboard UI file not found.")
-        
+
     with open(html_path, "r", encoding="utf-8") as f:
         html_content = f.read()
-        
+
     return HTMLResponse(content=html_content)
