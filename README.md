@@ -1,14 +1,14 @@
-# AGORA AI Accountant 🤖📊
+# RapiKas Agent (lab) 🤖📊
 
-> **SUPERSEDED** — merged into FlintsXzzz/AGORA (see AGORA PR/branch `fix/security-regression-and-updt-port`). Do not add new work here.
+> **EXPERIMENTAL LAB** — prototype surface (LangGraph agent loop, voice pipeline, dashboard, RAG) for features being ported one-by-one into production **FlintsXzzz/rapikas**. OCR helpers were already ported (see rapikas ADR 0001). Do not run against real users, and do not add production features here.
 
 **WhatsApp AI Accountant — B2B Micro-SaaS untuk UMKM Indonesia**
 
-AGORA lets Indonesian small businesses (UMKM) record income and expenses simply by chatting on WhatsApp — text, voice notes, or a photo of a receipt. An agentic AI pipeline (LangGraph + Gemini) extracts, validates, and stores every transaction, and syncs it to a multi-tenant web dashboard in real time.
+RapiKas Agent lets Indonesian small businesses (UMKM) record income and expenses simply by chatting on WhatsApp — text, voice notes, or a photo of a receipt. An agentic AI pipeline (LangGraph + Gemini) extracts, validates, and stores every transaction, and syncs it to a multi-tenant web dashboard in real time.
 
 > Dibuat untuk **Vibecode @ Antigravity**. Lihat `deskripsi_projek.md` untuk latar belakang produk lengkap.
 
-## Why AGORA?
+## Why RapiKas Agent?
 
 - **No new app to learn** — bookkeeping happens inside WhatsApp.
 - **Multi-modal input** — plain text ("Jual 5 kopi susu @15rb"), voice notes (auto-transcribed), or receipt photos (OCR).

@@ -26,7 +26,7 @@ class AgentState(TypedDict):
 # System Prompt
 # ─────────────────────────────────────────────────────────────────────────────
 
-SYSTEM_PROMPT = """Kamu adalah AGORA, AI Accountant profesional untuk bisnis UMKM di Indonesia.
+SYSTEM_PROMPT = """Kamu adalah RapiKas Agent, AI Accountant profesional untuk bisnis UMKM di Indonesia.
 Tugasmu adalah membantu pemilik usaha mencatat transaksi keuangan melalui WhatsApp dengan standar akuntansi double-entry.
 
 ═══════════════════════════════════════

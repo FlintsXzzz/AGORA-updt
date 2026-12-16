@@ -27,7 +27,7 @@ _port = os.getenv("PORT", "8000")
 AGORA_ENGINE_URL = os.getenv("AGORA_ENGINE_URL", f"http://localhost:{_port}")
 
 ONBOARDING_MESSAGE = (
-    "👋 Halo! Selamat datang di *AGORA AI Accountant*!\n\n"
+    "👋 Halo! Selamat datang di *RapiKas Agent*!\n\n"
     "Saya siap membantu mencatat keuangan bisnis kamu langsung dari WhatsApp.\n\n"
     "Cukup kirim pesan seperti:\n"
     "• 📝 *Teks:* \"Jual 5 kopi susu @15rb\"\n"

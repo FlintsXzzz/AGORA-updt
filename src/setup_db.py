@@ -1,5 +1,5 @@
 """
-setup_db.py — One-click database setup for AGORA AI Accountant.
+setup_db.py — One-click database setup for RapiKas Agent.
 
 Usage:
     1. Pastikan DATABASE_URL di .env sudah diisi dengan URL Supabase.
@@ -155,10 +155,10 @@ def seed_data():
         if existing_tenant:
             print("ℹ️  Tenant 'default-tenant' sudah ada, skip seeding.")
         else:
-            tenant = models.Tenant(id="default-tenant", name="Toko Uji Coba AGORA")
+            tenant = models.Tenant(id="default-tenant", name="Toko Uji Coba RapiKas")
             db.add(tenant)
             db.commit()
-            print("✅ Tenant dibuat: 'Toko Uji Coba AGORA' (ID: default-tenant)")
+            print("✅ Tenant dibuat: 'Toko Uji Coba RapiKas' (ID: default-tenant)")
 
         # Check if owner user already exists
         existing_user = db.query(models.User).filter(
@@ -171,7 +171,7 @@ def seed_data():
             owner = models.User(
                 id="628123456789",
                 tenant_id="default-tenant",
-                name="Owner AGORA",
+                name="Owner RapiKas",
             )
             db.add(owner)
             db.commit()
@@ -204,7 +204,7 @@ def print_summary():
 
 if __name__ == "__main__":
     print()
-    print("🚀 AGORA AI Accountant — Database Setup")
+    print("🚀 RapiKas Agent — Database Setup")
     print("=" * 60)
 
     check_env()

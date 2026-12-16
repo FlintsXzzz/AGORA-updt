@@ -1,5 +1,5 @@
 """
-Engine.py — AGORA AI Engine (FastAPI)
+Engine.py — RapiKas Agent Engine (FastAPI)
 
 Endpoints:
   GET  /                    — Health check
@@ -36,7 +36,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 app = FastAPI(
-    title="AGORA AI Engine",
+    title="RapiKas Agent Engine",
     description="WhatsApp AI Accountant Backend — B2B Micro-SaaS for UMKM Indonesia",
     version="1.0.0",
 )
@@ -360,7 +360,7 @@ class RegisterUserRequest(BaseModel):
 
 @app.get("/", tags=["Health"])
 def read_root():
-    return {"message": "AGORA AI Engine is running.", "version": "1.0.0"}
+    return {"message": "RapiKas Agent Engine is running.", "version": "1.0.0"}
 
 
 # ─────────────────────────────────────────────────────────────────────────────
